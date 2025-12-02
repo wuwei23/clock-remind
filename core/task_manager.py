@@ -128,6 +128,10 @@ class TaskManager:
         task = next((t for t in self.db.get_all_tasks() if t['id'] == task_id), None)
         if task and task.get('completion_rule') == 'skip_remaining':
             self.skip_future_occurrences(task_id, target_date)
+    
+    def uncomplete_task_on_date(self, task_id, target_date):
+        """在指定日期取消任务完成状态"""
+        return self.db.unmark_task_completed(task_id, target_date)
 
     def skip_future_occurrences(self, task_id, completion_date):
         """跳过未来的任务出现（智能完成）"""

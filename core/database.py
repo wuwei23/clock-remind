@@ -309,3 +309,14 @@ class DatabaseManager:
             ''', (task_id, target_date.isoformat()))
 
             return cursor.fetchone() is not None
+    
+    def unmark_task_completed(self, task_id, target_date):
+        """取消任务在指定日期的完成状态"""
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                DELETE FROM task_completions 
+                WHERE task_id = ? AND completion_date = ?
+            ''', (task_id, target_date.isoformat()))
+            conn.commit()
+            return cursor.rowcount > 0

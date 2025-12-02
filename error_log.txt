@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "e:\clockRemind\clock-remind\ui\main_window.py", line 604, in safe_quit
+    def safe_quit(self):
+    
+KeyboardInterrupt

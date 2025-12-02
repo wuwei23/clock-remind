@@ -812,11 +812,11 @@ class MainWindow(QMainWindow):
             if task.get('completed', False):
                 complete_btn = QPushButton("取消完成")
                 complete_btn.setFixedSize(70, 25)
-                complete_btn.clicked.connect(lambda checked, t=task: self.uncomplete_task(t))
+                complete_btn.clicked.connect(lambda checked, t=task, tf=task_frame, tl=title_label: self.handle_task_uncomplete(t, dialog, task_date, tf, tl))
             else:
                 complete_btn = QPushButton("完成")
                 complete_btn.setFixedSize(50, 25)
-                complete_btn.clicked.connect(lambda checked, t=task: self.quick_complete_task(t))
+                complete_btn.clicked.connect(lambda checked, t=task, tf=task_frame, tl=title_label: self.handle_task_complete(t, dialog, task_date, tf, tl))
 
             button_layout.addWidget(complete_btn)
 
@@ -838,7 +838,7 @@ class MainWindow(QMainWindow):
                     background-color: rgba(255, 107, 107, 0.9);
                 }
             """)
-            delete_btn.clicked.connect(lambda checked, t=task: self.delete_task_from_dialog(t, dialog))
+            delete_btn.clicked.connect(lambda checked, t=task, d=dialog, td=task_date: self.handle_task_delete(t, d, td))
             button_layout.addWidget(delete_btn)
 
             task_frame_layout.addLayout(button_layout)
@@ -894,8 +894,13 @@ class MainWindow(QMainWindow):
             # 左键点击任务标签 - 编辑该任务
             self.edit_task(task_data)
         elif event.button() == Qt.MouseButton.RightButton:
-            # 右键点击任务标签 - 快速完成任务
-            self.quick_complete_task(task_data)
+            # 右键点击任务标签 - 快速完成/取消完成任务
+            if task_data.get('completed', False):
+                # 如果任务已完成，右键点击取消完成
+                self.uncomplete_task(task_data)
+            else:
+                # 如果任务未完成，右键点击快速完成
+                self.quick_complete_task(task_data)
 
     def quick_complete_task(self, task_data):
         """快速完成任务"""
@@ -913,6 +918,56 @@ class MainWindow(QMainWindow):
         except Exception as e:
             print(f"快速完成任务时发生错误: {e}")
             self.show_error_message("错误", f"完成任务失败: {e}")
+    
+    def handle_task_complete(self, task_data, dialog, task_date, task_frame=None, title_label=None):
+        """处理对话框中的任务完成操作"""
+        try:
+            # 标记任务为完成
+            self.quick_complete_task(task_data)
+            
+            # 刷新对话框内容
+            self.refresh_dialog_content(dialog, task_date)
+            
+        except Exception as e:
+            print(f"处理任务完成时发生错误: {e}")
+            self.show_error_message("错误", f"完成任务失败: {e}")
+    
+    def handle_task_uncomplete(self, task_data, dialog, task_date, task_frame=None, title_label=None):
+        """处理对话框中的任务取消完成操作"""
+        try:
+            # 取消任务完成
+            self.uncomplete_task(task_data)
+            
+            # 刷新对话框内容
+            self.refresh_dialog_content(dialog, task_date)
+            
+        except Exception as e:
+            print(f"处理任务取消完成时发生错误: {e}")
+            self.show_error_message("错误", f"取消完成任务失败: {e}")
+    
+    def handle_task_delete(self, task_data, dialog, task_date):
+        """处理对话框中的任务删除操作"""
+        try:
+            # 删除任务
+            self.db.delete_task(task_data['id'])
+            
+            # 刷新对话框内容
+            self.refresh_dialog_content(dialog, task_date)
+            
+            # 显示删除成功提示
+            self.show_info_message("删除成功", f"任务 '{task_data['title']}' 已删除")
+            
+        except Exception as e:
+            print(f"处理任务删除时发生错误: {e}")
+            self.show_error_message("错误", f"删除任务失败: {e}")
+    
+    def refresh_dialog_content(self, dialog, task_date):
+        """刷新对话框内容"""
+        # 关闭当前对话框
+        dialog.close()
+        
+        # 重新显示对话框
+        QTimer.singleShot(10, lambda: self.show_date_tasks(task_date))
 
     def show_info_message(self, title, message):
         """显示信息消息"""
@@ -953,11 +1008,18 @@ class MainWindow(QMainWindow):
     def uncomplete_task(self, task_data):
         """取消完成任务"""
         try:
-            # 这里需要实现取消完成任务的逻辑
-            # 由于数据库设计中没有直接取消完成的方法，我们需要删除完成记录
-            # 这里简化处理，直接重新加载任务
-            QTimer.singleShot(50, self.load_tasks)
-            self.show_info_message("任务恢复", f"任务 '{task_data['title']}' 已恢复为未完成")
+            # 获取任务日期
+            task_date = date.fromisoformat(task_data['base_date'])
+            
+            # 调用任务管理器取消任务完成状态
+            success = self.task_manager.uncomplete_task_on_date(task_data['id'], task_date)
+            
+            if success:
+                # 刷新显示
+                QTimer.singleShot(50, self.load_tasks)
+                # self.show_info_message("任务恢复", f"任务 '{task_data['title']}' 已恢复为未完成")
+            else:
+                self.show_info_message("提示", f"任务 '{task_data['title']}' 未找到完成记录")
         except Exception as e:
             print(f"取消完成任务时发生错误: {e}")
             self.show_error_message("错误", f"取消完成任务失败: {e}")
