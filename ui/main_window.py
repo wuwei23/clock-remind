@@ -165,6 +165,25 @@ class MainWindow(QMainWindow):
                 }
             """)
             control_layout.addWidget(self.new_task_btn)
+            
+            # 任务流转按钮
+            self.transfer_tasks_btn = QPushButton("任务流转")
+            self.transfer_tasks_btn.clicked.connect(self.transfer_yesterday_tasks)
+            self.transfer_tasks_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: rgba(255, 182, 193, 0.6);
+                    color: #555555;
+                    border: 1px solid rgba(219, 112, 147, 0.3);
+                    padding: 3px 8px;
+                    border-radius: 4px;
+                    font-weight: bold;
+                    margin: 0;
+                }
+                QPushButton:hover {
+                    background-color: rgba(255, 182, 193, 0.8);
+                }
+            """)
+            control_layout.addWidget(self.transfer_tasks_btn)
 
             # 今天按钮
             self.today_btn = QPushButton("今天")
@@ -432,7 +451,7 @@ class MainWindow(QMainWindow):
             # 显示所有任务，包括完成和未完成的
             all_tasks = tasks
 
-            for task in all_tasks[:4]:  # 最多显示4个任务
+            for task in all_tasks[:8]:  # 最多显示4个任务
                 task_label = QLabel(f"• {task['title']}")
                 task_label.setFont(QFont("Microsoft YaHei", 8))
                 task_label.setWordWrap(True)
@@ -474,8 +493,8 @@ class MainWindow(QMainWindow):
                         "border: none;"
                     )
 
-                # 为任务标签添加点击事件
-                task_label.mousePressEvent = lambda event, t=task: self.on_task_clicked(t, event)
+                # 为任务标签添加点击事件，传递当前日期
+                task_label.mousePressEvent = lambda event, t=task, d=day_date: self.on_task_clicked(t, event, d)
 
                 layout.addWidget(task_label)
 
@@ -725,7 +744,6 @@ class MainWindow(QMainWindow):
         tasks = self.task_manager.get_tasks_for_date(task_date)
 
         if not tasks:
-            QMessageBox.information(self, "任务", f"{task_date} 没有任务")
             return
 
         # 创建任务列表对话框 - 使用淡粉色主题
@@ -888,7 +906,7 @@ class MainWindow(QMainWindow):
         else:
             return date(year, month + 1, 1) - timedelta(days=1)
 
-    def on_task_clicked(self, task_data, event):
+    def on_task_clicked(self, task_data, event, display_date):
         """任务标签点击事件 - 编辑任务"""
         if event.button() == Qt.MouseButton.LeftButton:
             # 左键点击任务标签 - 编辑该任务
@@ -897,17 +915,16 @@ class MainWindow(QMainWindow):
             # 右键点击任务标签 - 快速完成/取消完成任务
             if task_data.get('completed', False):
                 # 如果任务已完成，右键点击取消完成
-                self.uncomplete_task(task_data)
+                self.uncomplete_task(task_data, display_date)
             else:
                 # 如果任务未完成，右键点击快速完成
-                self.quick_complete_task(task_data)
+                self.quick_complete_task(task_data, display_date)
 
-    def quick_complete_task(self, task_data):
+    def quick_complete_task(self, task_data, display_date):
         """快速完成任务"""
         try:
-            # 标记任务为完成
-            completion_date = datetime.now().date().isoformat()
-            self.task_manager.complete_task_on_date(task_data['id'], date.fromisoformat(completion_date))
+            # 标记任务为完成，使用当前显示的日期
+            self.task_manager.complete_task_on_date(task_data['id'], display_date)
 
             # 刷新显示
             QTimer.singleShot(50, self.load_tasks)
@@ -923,7 +940,7 @@ class MainWindow(QMainWindow):
         """处理对话框中的任务完成操作"""
         try:
             # 标记任务为完成
-            self.quick_complete_task(task_data)
+            self.quick_complete_task(task_data, task_date)
             
             # 刷新对话框内容
             self.refresh_dialog_content(dialog, task_date)
@@ -936,7 +953,7 @@ class MainWindow(QMainWindow):
         """处理对话框中的任务取消完成操作"""
         try:
             # 取消任务完成
-            self.uncomplete_task(task_data)
+            self.uncomplete_task(task_data, task_date)
             
             # 刷新对话框内容
             self.refresh_dialog_content(dialog, task_date)
@@ -947,19 +964,61 @@ class MainWindow(QMainWindow):
     
     def handle_task_delete(self, task_data, dialog, task_date):
         """处理对话框中的任务删除操作"""
-        try:
-            # 删除任务
+        # 检查是否是重复任务
+        is_repeat_task = task_data.get('repeat_mode') != 'none'
+        
+        if is_repeat_task:
+            # 创建自定义消息框
+            msg_box = QMessageBox()
+            msg_box.setWindowTitle("确认删除")
+            msg_box.setText(f"确定要删除任务 '{task_data['title']}' 吗？")
+            
+            # 添加自定义按钮
+            delete_today_btn = msg_box.addButton("删当天", QMessageBox.ButtonRole.AcceptRole)
+            delete_all_btn = msg_box.addButton("全删", QMessageBox.ButtonRole.DestructiveRole)
+            cancel_btn = msg_box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+            
+            msg_box.setDefaultButton(cancel_btn)
+            msg_box.exec()
+            
+            clicked_btn = msg_box.clickedButton()
+            if clicked_btn == delete_today_btn:
+                # 只删除当天的任务 - 使用跳过功能
+                self.db.skip_task_on_date(task_data['id'], task_date)
+                action = "只删除当天的任务"
+            elif clicked_btn == delete_all_btn:
+                # 删除所有日期的重复任务
+                self.db.delete_task(task_data['id'])
+                action = "删除所有日期的重复任务"
+            else:
+                # 取消删除
+                return
+        else:
+            # 非重复任务，直接删除
+            reply = QMessageBox.question(
+                self,
+                "确认删除",
+                f"确定要删除任务 '{task_data['title']}' 吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
+            )
+            
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+            
             self.db.delete_task(task_data['id'])
+            action = "删除任务"
+        
+        try:
+            # 刷新显示
+            QTimer.singleShot(50, self.load_tasks)
             
             # 刷新对话框内容
             self.refresh_dialog_content(dialog, task_date)
             
-            # 显示删除成功提示
-            self.show_info_message("删除成功", f"任务 '{task_data['title']}' 已删除")
-            
         except Exception as e:
             print(f"处理任务删除时发生错误: {e}")
-            self.show_error_message("错误", f"删除任务失败: {e}")
+            self.show_error_message("错误", f"操作失败: {e}")
     
     def refresh_dialog_content(self, dialog, task_date):
         """刷新对话框内容"""
@@ -983,36 +1042,70 @@ class MainWindow(QMainWindow):
 
     def delete_task_from_dialog(self, task_data, dialog):
         """从对话框删除任务"""
-        reply = QMessageBox.question(
-            self,
-            "确认删除",
-            f"确定要删除任务 '{task_data['title']}' 吗？",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-
-        if reply == QMessageBox.StandardButton.Yes:
-            try:
+        # 检查是否是重复任务
+        is_repeat_task = task_data.get('repeat_mode') != 'none'
+        
+        if is_repeat_task:
+            # 创建自定义消息框
+            msg_box = QMessageBox()
+            msg_box.setWindowTitle("确认删除")
+            msg_box.setText(f"确定要删除任务 '{task_data['title']}' 吗？")
+            
+            # 添加自定义按钮
+            delete_today_btn = msg_box.addButton("删当天", QMessageBox.ButtonRole.AcceptRole)
+            delete_all_btn = msg_box.addButton("全删", QMessageBox.ButtonRole.DestructiveRole)
+            cancel_btn = msg_box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+            
+            msg_box.setDefaultButton(cancel_btn)
+            msg_box.exec()
+            
+            clicked_btn = msg_box.clickedButton()
+            if clicked_btn == delete_today_btn:
+                # 只删除当天的任务 - 使用跳过功能
+                task_date = date.today()  # 假设当前日期
+                self.db.skip_task_on_date(task_data['id'], task_date)
+                action = "只删除当天的任务"
+            elif clicked_btn == delete_all_btn:
+                # 删除所有日期的重复任务
                 self.db.delete_task(task_data['id'])
-                dialog.close()
-                QTimer.singleShot(50, self.load_tasks)
-                self.show_info_message("删除成功", f"任务 '{task_data['title']}' 已删除")
-            except Exception as e:
-                self.show_error_message("删除失败", f"删除任务时发生错误: {e}")
+                action = "删除所有日期的重复任务"
+            else:
+                # 取消删除
+                return
+        else:
+            # 非重复任务，直接删除
+            reply = QMessageBox.question(
+                self,
+                "确认删除",
+                f"确定要删除任务 '{task_data['title']}' 吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
+            )
+            
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+            
+            self.db.delete_task(task_data['id'])
+            action = "删除任务"
+        
+        try:
+            dialog.close()
+            # 刷新显示
+            QTimer.singleShot(50, self.load_tasks)
+            self.show_info_message("操作成功", f"任务 '{task_data['title']}' {action} 成功")
+        except Exception as e:
+            self.show_error_message("操作失败", f"{action}时发生错误: {e}")
 
     def create_task_from_dialog(self, task_date, dialog):
         """从对话框创建新任务"""
         dialog.close()
         self.show_task_editor_for_date(task_date)
 
-    def uncomplete_task(self, task_data):
+    def uncomplete_task(self, task_data, display_date):
         """取消完成任务"""
         try:
-            # 获取任务日期
-            task_date = date.fromisoformat(task_data['base_date'])
-            
-            # 调用任务管理器取消任务完成状态
-            success = self.task_manager.uncomplete_task_on_date(task_data['id'], task_date)
+            # 调用任务管理器取消任务完成状态，使用当前显示的日期
+            success = self.task_manager.uncomplete_task_on_date(task_data['id'], display_date)
             
             if success:
                 # 刷新显示
@@ -1023,3 +1116,46 @@ class MainWindow(QMainWindow):
         except Exception as e:
             print(f"取消完成任务时发生错误: {e}")
             self.show_error_message("错误", f"取消完成任务失败: {e}")
+    
+    def transfer_yesterday_tasks(self):
+        """将前一天未完成的任务转到今天"""
+        try:
+            # 获取昨天和今天的日期
+            today = date.today()
+            yesterday = today - timedelta(days=1)
+            
+            # 获取昨天的所有任务
+            yesterday_tasks = self.task_manager.get_tasks_for_date(yesterday)
+            
+            # 筛选出未完成的任务
+            incomplete_tasks = [task for task in yesterday_tasks if not task.get('completed', False)]
+            
+            if not incomplete_tasks:
+                QMessageBox.information(self, "任务流转", "昨天没有未完成的任务")
+                return
+            
+            # 将未完成的任务转到今天
+            transferred_count = 0
+            for task in incomplete_tasks:
+                # 跳过重复任务，因为它们会自动在今天显示
+                if task.get('repeat_mode') == 'none':
+                    # 创建新的任务，将base_date改为今天
+                    new_task_data = task.copy()
+                    new_task_data.pop('id', None)  # 移除id，创建新任务
+                    new_task_data.pop('completed', None)  # 移除completed状态
+                    new_task_data['base_date'] = today
+                    
+                    # 添加新任务
+                    task_id = self.db.add_task(new_task_data)
+                    if task_id is not None:
+                        transferred_count += 1
+            
+            # 刷新显示
+            QTimer.singleShot(50, self.load_tasks)
+            
+            # 显示流转结果
+            # QMessageBox.information(self, "任务流转", f"成功将 {transferred_count} 个昨天未完成的任务转到今天")
+            
+        except Exception as e:
+            print(f"任务流转时发生错误: {e}")
+            self.show_error_message("错误", f"任务流转失败: {e}")

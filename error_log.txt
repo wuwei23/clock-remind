@@ -1,5 +1,8 @@
 Traceback (most recent call last):
-  File "e:\clockRemind\clock-remind\ui\main_window.py", line 604, in safe_quit
-    def safe_quit(self):
-    
-KeyboardInterrupt
+  File "e:\clockRemind\clock-remind\ui\main_window.py", line 840, in <lambda>
+    delete_btn.clicked.connect(lambda checked, t=task, d=dialog, td=task_date: self.handle_task_delete(t, d, td))
+                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "e:\clockRemind\clock-remind\ui\main_window.py", line 987, in handle_task_delete
+    if reply != QMessageBox.StandardButton.Yes:
+       ^^^^^
+NameError: name 'reply' is not defined. Did you mean: 'repr'?

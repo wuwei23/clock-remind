@@ -74,6 +74,21 @@ class TaskEditor(QDialog):
                 }
                 QRadioButton {
                     background-color: transparent;
+                    color: #555555;
+                    font-size: 12px;
+                    margin: 5px 0;
+                    padding-left: 5px;
+                }
+                QRadioButton::indicator {
+                    width: 12px;
+                    height: 10px;
+                    border: 2px solid #BBBBBB;
+                    border-radius: 8px;
+                    background-color: white;
+                }
+                QRadioButton::indicator:checked {
+                    background-color: #4A90E2;
+                    border: 2px solid #4A90E2;
                 }
                 QLabel {
                     background-color: transparent;
@@ -318,10 +333,32 @@ class TaskEditor(QDialog):
             weekdays_label = QLabel("选择星期:")
             self.repeat_config_layout.addWidget(weekdays_label)
 
-            # 简化实现：只显示提示
-            tip_label = QLabel("功能开发中，当前使用默认配置")
-            tip_label.setStyleSheet("color: #666; font-style: italic;")
-            self.repeat_config_layout.addWidget(tip_label)
+            # 星期选择器
+            weekdays_layout = QHBoxLayout()
+            weekdays_layout.setSpacing(10)
+            
+            self.weekday_checkboxes = []
+            weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+            
+            for i, weekday in enumerate(weekdays):
+                checkbox = QCheckBox(weekday)
+                checkbox.setStyleSheet("background-color: transparent;")
+                self.weekday_checkboxes.append(checkbox)
+                weekdays_layout.addWidget(checkbox)
+            
+            self.repeat_config_layout.addLayout(weekdays_layout)
+            
+            # 设置默认值
+            if hasattr(self, 'task_data') and self.task_data:
+                repeat_config = self.task_data.get('repeat_config', {})
+                selected_weekdays = repeat_config.get('weekdays', [0])
+                for i, checkbox in enumerate(self.weekday_checkboxes):
+                    if i in selected_weekdays:
+                        checkbox.setChecked(True)
+            else:
+                # 默认选中当前星期
+                current_weekday = self.date_edit.date().dayOfWeek() - 1  # 转换为0-6范围
+                self.weekday_checkboxes[current_weekday].setChecked(True)
 
         elif mode_id == 4:  # 每月固定日期
             days_label = QLabel("选择日期 (多选用逗号分隔):")
@@ -484,7 +521,15 @@ class TaskEditor(QDialog):
 
         # 重复配置
         repeat_config = {}
-        if button_id == 4:  # 每月固定日期
+        if button_id == 3:  # 每周重复
+            if hasattr(self, 'weekday_checkboxes'):
+                selected_weekdays = []
+                for i, checkbox in enumerate(self.weekday_checkboxes):
+                    if checkbox.isChecked():
+                        selected_weekdays.append(i)
+                repeat_config['weekdays'] = selected_weekdays
+                
+        elif button_id == 4:  # 每月固定日期
             if hasattr(self, 'days_edit'):
                 days_text = self.days_edit.text().strip()
                 if days_text:

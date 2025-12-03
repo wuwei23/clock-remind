@@ -28,6 +28,10 @@ class TaskManager:
 
     def should_task_appear_on_date(self, task, target_date):
         """判断任务是否应该在指定日期出现"""
+        # 检查任务是否被跳过
+        if self.db.is_task_skipped_on_date(task['id'], target_date):
+            return False
+            
         base_date = date.fromisoformat(task['base_date'])
         repeat_mode = task['repeat_mode']
 

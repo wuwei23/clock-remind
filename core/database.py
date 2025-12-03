@@ -51,6 +51,17 @@ class DatabaseManager:
                         )
                     ''')
 
+                    # 任务跳过记录表（用于排除特定日期的重复任务）
+                    cursor.execute('''
+                        CREATE TABLE IF NOT EXISTS task_skips (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            task_id INTEGER,
+                            skip_date TEXT NOT NULL,
+                            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                            FOREIGN KEY (task_id) REFERENCES tasks (id) ON DELETE CASCADE
+                        )
+                    ''')
+
                     # 任务详情表（扩展信息）
                     cursor.execute('''
                         CREATE TABLE IF NOT EXISTS task_details (
@@ -68,6 +79,8 @@ class DatabaseManager:
                     cursor.execute('CREATE INDEX IF NOT EXISTS idx_tasks_base_date ON tasks(base_date)')
                     cursor.execute(
                         'CREATE INDEX IF NOT EXISTS idx_completions_task_date ON task_completions(task_id, completion_date)')
+                    cursor.execute(
+                        'CREATE INDEX IF NOT EXISTS idx_skips_task_date ON task_skips(task_id, skip_date)')
 
                     conn.commit()
                     print("数据库初始化成功")
@@ -317,6 +330,41 @@ class DatabaseManager:
             cursor.execute('''
                 DELETE FROM task_completions 
                 WHERE task_id = ? AND completion_date = ?
+            ''', (task_id, target_date.isoformat()))
+            conn.commit()
+            return cursor.rowcount > 0
+    
+    def skip_task_on_date(self, task_id, skip_date):
+        """跳过指定日期的任务"""
+        if skip_date is None:
+            skip_date = date.today()
+        
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                INSERT INTO task_skips (task_id, skip_date)
+                VALUES (?, ?)
+            ''', (task_id, skip_date.isoformat()))
+            conn.commit()
+    
+    def is_task_skipped_on_date(self, task_id, target_date):
+        """检查任务在指定日期是否被跳过"""
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT 1 FROM task_skips 
+                WHERE task_id = ? AND skip_date = ?
+            ''', (task_id, target_date.isoformat()))
+
+            return cursor.fetchone() is not None
+    
+    def remove_task_skip(self, task_id, target_date):
+        """移除指定日期的任务跳过状态"""
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                DELETE FROM task_skips 
+                WHERE task_id = ? AND skip_date = ?
             ''', (task_id, target_date.isoformat()))
             conn.commit()
             return cursor.rowcount > 0
