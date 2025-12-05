@@ -1,1 +1,4 @@
 *.pyc
+/build/*
+/dist/*
+桌面日历.spec
